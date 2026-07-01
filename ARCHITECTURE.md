@@ -46,6 +46,8 @@ Api/
 │   └── Repositories/             # Interfaces de Repositorios (ej. IUserRepository)
 │
 ├── Application/                  # Casos de Uso / CQRS / Vertical Slices / Controladores
+│   ├── Common/                   # Elementos compartidos de la aplicación
+│   │   └── Behaviors/            # MediatR Pipeline Behaviors (Logging, Performance)
 │   └── Usuarios/                 # Módulo de usuarios
 │       ├── RegistrarUsuarios/    # Slice Vertical para registrar usuarios
 │       │   └── RegistrarUsuariosCommand.cs # TODO EN UNO (Controller, Command, Handler, DTO, Validador)
@@ -645,6 +647,16 @@ public class EliminarUsuarioValidator : AbstractValidator<EliminarUsuarioCommand
     }
 }
 ```
+
+#### 6. Pipeline Behaviors de MediatR (Aspectos Transversales)
+
+Para centralizar e interceptar de forma transversal todos los flujos de comandos y consultas, registramos behaviors en el pipeline de MediatR en **[Program.cs](file:///C:/Users/Marcelo/Desktop/TestingFuncional/Api/Program.cs)**:
+
+##### A. LoggingBehavior (`Application/Common/Behaviors/LoggingBehavior.cs`)
+Intercepta todas las peticiones escribiendo logs estructurados al inicio y fin de la ejecución de cada handler.
+
+##### B. PerformanceBehavior (`Application/Common/Behaviors/PerformanceBehavior.cs`)
+Inicia un cronómetro (`Stopwatch`) al recibir el comando/query y, si la ejecución supera un umbral de **500 milisegundos**, emite un log de advertencia (`LogWarning`) indicando la lentitud junto con el payload de la solicitud.
 
 ---
 
