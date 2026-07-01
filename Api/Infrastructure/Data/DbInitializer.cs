@@ -9,11 +9,19 @@ public static class DbInitializer
 {
     public static async Task InitializeAsync(AppDbContext context)
     {
-        await context.Database.EnsureCreatedAsync();
-
-        if ((await context.Database.GetPendingMigrationsAsync()).Any())
+        var retries = 30;
+        while (retries > 0)
         {
-            await context.Database.MigrateAsync();
+            try
+            {
+                await context.Database.MigrateAsync();
+                break;
+            }
+            catch (Exception) when (retries > 1)
+            {
+                retries--;
+                await Task.Delay(2000);
+            }
         }
 
         if (await context.Usuarios.AnyAsync())

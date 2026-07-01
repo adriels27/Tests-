@@ -41,24 +41,6 @@ public class Testing
         _factory = new ApiWebApplicationFactory(_connectionString);
         _scopeFactory = _factory.Services.GetRequiredService<IServiceScopeFactory>();
 
-        using var scope = _scopeFactory.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        var retries = 60;
-        while (retries > 0)
-        {
-            try
-            {
-                await context.Database.MigrateAsync();
-                break;
-            }
-            catch (Exception) when (retries > 1)
-            {
-                retries--;
-                await Task.Delay(2000);
-            }
-        }
-
         var respawnerRetries = 10;
         while (respawnerRetries > 0)
         {

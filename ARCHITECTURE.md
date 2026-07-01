@@ -849,7 +849,7 @@ Para validar los vertical slices de extremo a extremo e interactuando con la bas
 2. **`Setup/Testing.cs` (Inicializador Global de Pruebas)**
    - Configura el suite de pruebas en NUnit usando `[SetUpFixture]`.
    - Levanta el AppHost de pruebas en memoria (`DistributedApplicationTestingBuilder`), extrae la cadena de conexión e inyecta dinámicamente el parámetro `ConnectionStrings:bd` a la factoría HTTP.
-   - Aplica migraciones y configura **`Respawn`** con bucles de tolerancia a fallos transitorios durante la inicialización.
+   - Configura **`Respawn`** con bucles de tolerancia a fallos transitorios para limpiar las tablas (la migración inicial se realiza de manera delegada y automática a través de `DbInitializer` al inicializar el host de la API).
    - Proporciona métodos auxiliares para peticiones HTTP (`HttpClient`) y despacho de MediatR (`SendAsync`).
 3. **`Setup/TestBase.cs` (Clase Base de Pruebas)**
    - Realiza la limpieza con `Respawn` antes de cada prueba individual.

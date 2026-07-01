@@ -45,6 +45,7 @@ using (var scope = app.Services.CreateScope())
     {
         var logger = services.GetRequiredService<ILogger<Program>>();
         logger.LogError(ex, "Ocurrió un error inesperado al migrar y sembrar la base de datos.");
+        throw;
     }
 }
 
