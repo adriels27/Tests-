@@ -49,8 +49,10 @@ Api/
 │   └── Usuarios/                 # Módulo de usuarios
 │       ├── RegistrarUsuarios/    # Slice Vertical para registrar usuarios
 │       │   └── RegistrarUsuariosCommand.cs # TODO EN UNO (Controller, Command, Handler, DTO, Validador)
-│       └── ObtenerUsuarios/
-│           └── ObtenerUsuariosQuery.cs     # TODO EN UNO (Controller, Query, Handler, DTO)
+│       ├── ObtenerUsuarios/
+│       │   └── ObtenerUsuariosQuery.cs     # TODO EN UNO (Controller, Query, Handler, DTO, Validador)
+│       └── ObtenerUsuarioPorId/
+│           └── ObtenerUsuarioPorIdQuery.cs # TODO EN UNO (Controller, Query, Handler, DTO, Validador)
 │
 ├── Infrastructure/               # Implementación técnica y de datos
 │   ├── Data/                     # Acceso a base de datos (EF Core)
@@ -364,6 +366,94 @@ public class ObtenerUsuariosValidator : AbstractValidator<ObtenerUsuariosQuery>
 }
 ```
 
+*Ejemplo 3:* `Application/Usuarios/ObtenerUsuarioPorId` (Obtener Usuario por ID con Validación y 404)
+
+#### 3. El Slice Consolidado (`ObtenerUsuarioPorIdQuery.cs`)
+```csharp
+using Api.Infrastructure.Data;
+using FluentValidation;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Api.Application.Usuarios.ObtenerUsuarioPorId;
+
+[ApiController]
+[Route("api/usuarios")]
+public class ObtenerUsuarioPorIdController : ControllerBase
+{
+    private readonly IMediator _mediator;
+    private readonly IValidator<ObtenerUsuarioPorIdQuery> _validator;
+
+    public ObtenerUsuarioPorIdController(IMediator mediator, IValidator<ObtenerUsuarioPorIdQuery> validator)
+    {
+        _mediator = mediator;
+        _validator = validator;
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ObtenerUsuarioPorIdResponse>> ObtenerUsuarioPorId([FromRoute] Guid id, CancellationToken cancellationToken)
+    {
+        var query = new ObtenerUsuarioPorIdQuery(id);
+        var validationResult = await _validator.ValidateAsync(query, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return BadRequest(validationResult.ToDictionary());
+        }
+
+        var result = await _mediator.Send(query, cancellationToken);
+        if (result == null)
+        {
+            return NotFound();
+        }
+
+        return Ok(result);
+    }
+}
+
+public record ObtenerUsuarioPorIdQuery(Guid Id) : IRequest<ObtenerUsuarioPorIdResponse?>;
+
+public class ObtenerUsuarioPorIdQueryHandler : IRequestHandler<ObtenerUsuarioPorIdQuery, ObtenerUsuarioPorIdResponse?>
+{
+    private readonly AppDbContext _context;
+
+    public ObtenerUsuarioPorIdQueryHandler(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<ObtenerUsuarioPorIdResponse?> Handle(ObtenerUsuarioPorIdQuery request, CancellationToken cancellationToken)
+    {
+        var usuario = await _context.Usuarios
+            .FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken);
+
+        if (usuario == null)
+        {
+            return null;
+        }
+
+        return new ObtenerUsuarioPorIdResponse(
+            usuario.Id,
+            usuario.Nombre,
+            usuario.Apellido,
+            usuario.Email.Value,
+            usuario.CreatedAt
+        );
+    }
+}
+
+public record ObtenerUsuarioPorIdResponse(Guid Id, string Nombre, string Apellido, string Email, DateTime CreatedAt);
+
+public class ObtenerUsuarioPorIdValidator : AbstractValidator<ObtenerUsuarioPorIdQuery>
+{
+    public ObtenerUsuarioPorIdValidator()
+    {
+        RuleFor(x => x.Id)
+            .NotEmpty().WithMessage("El identificador de usuario es requerido.");
+    }
+}
+```
+
 ---
 
 ### C. Capa de Infraestructura (Infrastructure)
@@ -541,3 +631,55 @@ Cuando necesites agregar una nueva funcionalidad al sistema (ej. "Obtener Usuari
      - Los **DTOs de Entrada/Salida** para las solicitudes y respuestas.
      - Las **Validaciones** utilizando `FluentValidation`.
 4. **Validar:** Al utilizar `builder.Services.AddControllers()`, `AddMediatR` y `AddValidatorsFromAssembly` escaneando el ensamblado, el caso de uso se detecta automáticamente al iniciar el proyecto. No necesitas hacer cableados manuales en `Program.cs`.
+
+---
+
+## 7. Estructura de Pruebas Funcionales
+
+Para validar los vertical slices de extremo a extremo e interactuando con la base de datos real, disponemos del proyecto de pruebas **`Api.FunctionalTests`** estructurado de la siguiente forma:
+
+### Componentes de Pruebas
+
+1. **`Api.Tests.AppHost` (AppHost de Pruebas)**
+   - Un proyecto de Aspire separado que levanta el contenedor de base de datos SQL Server (`bdtestserver` con base de datos `bdtest`), aislando las pruebas de la ejecución de desarrollo principal.
+2. **`Setup/Testing.cs` (Inicializador Global de Pruebas)**
+   - Configura el suite de pruebas en NUnit usando `[SetUpFixture]`.
+   - Levanta el AppHost de pruebas en memoria (`DistributedApplicationTestingBuilder`), extrae la cadena de conexión e inyecta dinámicamente el parámetro `ConnectionStrings:bd` a la factoría HTTP.
+   - Aplica migraciones y configura **`Respawn`** con bucles de tolerancia a fallos transitorios durante la inicialización.
+   - Proporciona métodos auxiliares para peticiones HTTP (`HttpClient`) y despacho de MediatR (`SendAsync`).
+3. **`Setup/TestBase.cs` (Clase Base de Pruebas)**
+   - Realiza la limpieza con `Respawn` antes de cada prueba individual.
+4. **`Factories/UsuarioTestDataFactory.cs` (Fábrica de Datos Fake)**
+   - Utiliza **`Bogus`** para aislar y encapsular la generación de datos de prueba aleatorios (comandos, consultas) de la lógica del test en sí.
+5. **Pruebas de Feature (CQRS Separados)**
+   - Localizadas en `Api.FunctionalTests/Usuarios/Commands/` y `Api.FunctionalTests/Usuarios/Queries/` respetando la arquitectura CQRS. Utilizan fluent assertions con **`Shouldly`** para validar los resultados.
+
+### Ejemplo de Prueba Funcional (con Shouldly y Bogus Factories)
+```csharp
+public class RegistrarUsuariosTests : TestBase
+{
+    [Test]
+    public async Task ShouldRegisterUserThroughMvcHttp()
+    {
+        var client = Testing.CreateHttpClient();
+        var command = UsuarioTestDataFactory.CreateRegistrarCommand();
+
+        var httpResponse = await client.PostAsJsonAsync("/api/usuarios", command);
+
+        httpResponse.StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        var response = await httpResponse.Content.ReadFromJsonAsync<RegistrarUsuariosResponse>();
+        response.ShouldNotBeNull();
+        response.Nombre.ShouldBe(command.Nombre);
+    }
+
+    [Test]
+    public async Task ShouldRegisterUserThroughMediator()
+    {
+        var command = UsuarioTestDataFactory.CreateRegistrarCommand();
+        var response = await Testing.SendAsync(command);
+
+        response.Id.ShouldNotBe(Guid.Empty);
+    }
+}
+```
