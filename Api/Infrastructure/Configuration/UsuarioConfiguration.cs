@@ -11,25 +11,16 @@ public class UsuarioConfiguration : IEntityTypeConfiguration<Usuario>
     {
         builder.HasKey(u => u.Id);
 
-        builder.Property(u => u.Nombre)
-            .IsRequired()
-            .HasMaxLength(100);
+        builder.Property(u => u.Nombre).IsRequired().HasMaxLength(100);
 
-        builder.Property(u => u.Apellido)
-            .IsRequired()
-            .HasMaxLength(100);
+        builder.Property(u => u.Apellido).IsRequired().HasMaxLength(100);
 
-        // Convertidor para mapear el Value Object Email (struct Vogen)
-        builder.Property(u => u.Email)
-            .HasConversion(
-                email => email.Value,
-                value => Email.From(value)
-            )
+        builder
+            .Property(u => u.Email)
+            .HasConversion(email => email.Value, value => Email.From(value))
             .IsRequired()
             .HasMaxLength(255);
 
-        // Índice único en la base de datos para el correo electrónico
-        builder.HasIndex(u => u.Email)
-            .IsUnique();
+        builder.HasIndex(u => u.Email).IsUnique();
     }
 }

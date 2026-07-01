@@ -1,5 +1,6 @@
 using Api.Domain.Entities;
 using Api.Domain.ValueObjects;
+using Api.Infrastructure.Data;
 using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -13,14 +14,20 @@ public class RegistrarUsuariosController : ControllerBase
     private readonly IMediator _mediator;
     private readonly IValidator<RegistrarUsuariosCommand> _validator;
 
-    public RegistrarUsuariosController(IMediator mediator, IValidator<RegistrarUsuariosCommand> validator)
+    public RegistrarUsuariosController(
+        IMediator mediator,
+        IValidator<RegistrarUsuariosCommand> validator
+    )
     {
         _mediator = mediator;
         _validator = validator;
     }
 
     [HttpPost]
-    public async Task<ActionResult<RegistrarUsuariosResponse>> RegistrarUsuario([FromBody] RegistrarUsuariosCommand command, CancellationToken cancellationToken)
+    public async Task<ActionResult<RegistrarUsuariosResponse>> RegistrarUsuario(
+        [FromBody] RegistrarUsuariosCommand command,
+        CancellationToken cancellationToken
+    )
     {
         var validationResult = await _validator.ValidateAsync(command, cancellationToken);
         if (!validationResult.IsValid)
@@ -33,18 +40,23 @@ public class RegistrarUsuariosController : ControllerBase
     }
 }
 
-public record RegistrarUsuariosCommand(string Nombre, string Apellido, string Email) : IRequest<RegistrarUsuariosResponse>;
+public record RegistrarUsuariosCommand(string Nombre, string Apellido, string Email)
+    : IRequest<RegistrarUsuariosResponse>;
 
-public class RegistrarUsuariosCommandHandler : IRequestHandler<RegistrarUsuariosCommand, RegistrarUsuariosResponse>
+public class RegistrarUsuariosCommandHandler
+    : IRequestHandler<RegistrarUsuariosCommand, RegistrarUsuariosResponse>
 {
-    private readonly IApplicationDbContext _context;
+    private readonly AppDbContext _context;
 
-    public RegistrarUsuariosCommandHandler(IApplicationDbContext context)
+    public RegistrarUsuariosCommandHandler(AppDbContext context)
     {
         _context = context;
     }
 
-    public async Task<RegistrarUsuariosResponse> Handle(RegistrarUsuariosCommand request, CancellationToken cancellationToken)
+    public async Task<RegistrarUsuariosResponse> Handle(
+        RegistrarUsuariosCommand request,
+        CancellationToken cancellationToken
+    )
     {
         var email = Email.From(request.Email);
         var usuario = new Usuario(request.Nombre, request.Apellido, email);
@@ -52,7 +64,12 @@ public class RegistrarUsuariosCommandHandler : IRequestHandler<RegistrarUsuarios
         await _context.Usuarios.AddAsync(usuario, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
 
-        return new RegistrarUsuariosResponse(usuario.Id, usuario.Nombre, usuario.Apellido, usuario.Email.Value);
+        return new RegistrarUsuariosResponse(
+            usuario.Id,
+            usuario.Nombre,
+            usuario.Apellido,
+            usuario.Email.Value
+        );
     }
 }
 
@@ -63,15 +80,21 @@ public class RegistrarUsuariosValidator : AbstractValidator<RegistrarUsuariosCom
     public RegistrarUsuariosValidator()
     {
         RuleFor(x => x.Nombre)
-            .NotEmpty().WithMessage("El nombre es requerido.")
-            .MaximumLength(100).WithMessage("El nombre no puede superar los 100 caracteres.");
+            .NotEmpty()
+            .WithMessage("El nombre es requerido.")
+            .MaximumLength(100)
+            .WithMessage("El nombre no puede superar los 100 caracteres.");
 
         RuleFor(x => x.Apellido)
-            .NotEmpty().WithMessage("El apellido es requerido.")
-            .MaximumLength(100).WithMessage("El apellido no puede superar los 100 caracteres.");
+            .NotEmpty()
+            .WithMessage("El apellido es requerido.")
+            .MaximumLength(100)
+            .WithMessage("El apellido no puede superar los 100 caracteres.");
 
         RuleFor(x => x.Email)
-            .NotEmpty().WithMessage("El email es requerido.")
-            .Must(email => email.Contains("@")).WithMessage("El email no tiene un formato válido.");
+            .NotEmpty()
+            .WithMessage("El email es requerido.")
+            .Must(email => email.Contains("@"))
+            .WithMessage("El email no tiene un formato válido.");
     }
 }

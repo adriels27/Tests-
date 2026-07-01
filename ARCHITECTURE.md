@@ -22,8 +22,11 @@ Aunque todo reside en el mismo proyecto físico, las carpetas actúan como front
 [ Infrastructure (Database / External Services) ] ─┘
 ```
 - **Domain:** No depende de nada. Contiene lógica pura de negocio.
-- **Features (Application/Presentation):** Depende de **Domain**. Contiene los casos de uso (CQRS) y los puntos de entrada HTTP (Endpoints). Se comunica con la infraestructura únicamente a través de interfaces (abstracciones).
-- **Infrastructure:** Depende de **Domain** y **Features** (para implementar sus interfaces y contratos). Contiene la base de datos (EF Core) y adaptadores externos.
+- **Application:** Depende de **Domain** y de **Infrastructure** (para acceder al DbContext). Contiene los casos de uso (CQRS) y los puntos de entrada HTTP (Controladores) organizados en vertical slices.
+- **Infrastructure:** Depende de **Domain**. Contiene la base de datos (EF Core) y adaptadores externos.
+
+### Código Autodescriptivo (Sin Comentarios)
+- **Prohibición de comentarios en el código de producción:** No se debe incluir ningún comentario explicativo en el código fuente (`//` o `/* */`). Las variables, métodos, clases y estructuras deben nombrarse de manera semántica para que el código sea autodescriptivo. Cualquier aclaración o documentación del diseño del sistema debe residir en este documento (`ARCHITECTURE.md`) y no dispersarse en el código fuente.
 
 ---
 
@@ -36,22 +39,22 @@ Api/
 │
 ├── Domain/                       # Núcleo del Negocio (Independiente)
 │   ├── Common/                   # Clases base compartidas del dominio (Entity, ValueObject)
-│   ├── Entities/                 # Entidades del dominio (ej. User, Product)
-│   ├── ValueObjects/             # Objetos de valor inmutables (ej. Email, Price)
-│   ├── Events/                   # Eventos de dominio (ej. UserCreatedEvent)
+│   ├── Entities/                 # Entidades del dominio (ej. Usuario)
+│   ├── ValueObjects/             # Objetos de valor de Vogen (ej. Email)
+│   ├── Events/                   # Eventos de dominio
 │   ├── Exceptions/               # Excepciones de negocio
 │   └── Repositories/             # Interfaces de Repositorios (ej. IUserRepository)
 │
-├── Features/                     # Vertical Slices (Casos de Uso / CQRS / Controladores)
-│   ├── Users/                    # Módulo/Grupo de características
-│   │   ├── CreateUser/           # Slice Vertical para crear usuario
-│   │   │   └── CreateUserCommand.cs # TODO EN UNO (Controller, Command, Handler, DTO, Validador)
-│   │   └── GetUsers/
-│   │       └── GetUsersQuery.cs     # TODO EN UNO (Controller, Query, Handler, DTO)
+├── Application/                  # Casos de Uso / CQRS / Vertical Slices / Controladores
+│   └── Usuarios/                 # Módulo de usuarios
+│       ├── RegistrarUsuarios/    # Slice Vertical para registrar usuarios
+│       │   └── RegistrarUsuariosCommand.cs # TODO EN UNO (Controller, Command, Handler, DTO, Validador)
+│       └── ObtenerUsuarios/
+│           └── ObtenerUsuariosQuery.cs     # TODO EN UNO (Controller, Query, Handler, DTO)
 │
 ├── Infrastructure/               # Implementación técnica y de datos
 │   ├── Data/                     # Acceso a base de datos (EF Core)
-│   │   ├── AppDbContext.cs       # Contexto de base de datos
+│   │   ├── AppDbContext.cs       # Contexto de base de datos concreto
 │   │   ├── Migrations/           # Migraciones de EF Core
 │   │   └── Repositories/         # Implementaciones concretas de interfaces de dominio
 │   ├── Services/                 # Adaptadores de servicios externos (Email, Storage, etc.)
@@ -183,52 +186,77 @@ public class Usuario : Entity
 
 ---
 
-### B. Capa de Aplicación y Presentación (Features - CQRS / Vertical Slice)
-Cada caso de uso es independiente. Agrupamos el endpoint, comando/query, validador y handler dentro de la misma carpeta del Feature.
+### B. Capa de Aplicación y Presentación (Application - CQRS / Vertical Slice / Controllers)
+Cada caso de uso es independiente. Agrupamos el controlador de API, comando/query, validador y handler dentro de la misma carpeta y en un solo archivo físico para maximizar la cohesión.
 
-*Ejemplo 1:* `Features/Users/CreateUser` (Registrar un Usuario)
+*Ejemplo 1:* `Application/Usuarios/RegistrarUsuarios` (Registrar un Usuario)
 
-#### 1. El Comando y Handler (`CreateUserCommand.cs`)
+#### 1. El Slice Consolidado (`RegistrarUsuariosCommand.cs`)
 ```csharp
 using Api.Domain.Entities;
-using Api.Domain.Repositories;
 using Api.Domain.ValueObjects;
+using Api.Infrastructure.Data;
+using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Features.Users.CreateUser;
+namespace Api.Application.Usuarios.RegistrarUsuarios;
 
-public record CreateUserCommand(string Nombre, string Apellido, string Email) : IRequest<CreateUserResponse>;
-
-public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, CreateUserResponse>
+[ApiController]
+[Route("api/usuarios")]
+public class RegistrarUsuariosController : ControllerBase
 {
-    private readonly IUserRepository _userRepository;
+    private readonly IMediator _mediator;
+    private readonly IValidator<RegistrarUsuariosCommand> _validator;
 
-    public CreateUserCommandHandler(IUserRepository userRepository)
+    public RegistrarUsuariosController(IMediator mediator, IValidator<RegistrarUsuariosCommand> validator)
     {
-        _userRepository = userRepository;
+        _mediator = mediator;
+        _validator = validator;
     }
 
-    public async Task<CreateUserResponse> Handle(CreateUserCommand request, CancellationToken cancellationToken)
+    [HttpPost]
+    public async Task<ActionResult<RegistrarUsuariosResponse>> RegistrarUsuario([FromBody] RegistrarUsuariosCommand command, CancellationToken cancellationToken)
+    {
+        var validationResult = await _validator.ValidateAsync(command, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return BadRequest(validationResult.ToDictionary());
+        }
+
+        var response = await _mediator.Send(command, cancellationToken);
+        return CreatedAtAction(nameof(RegistrarUsuario), new { id = response.Id }, response);
+    }
+}
+
+public record RegistrarUsuariosCommand(string Nombre, string Apellido, string Email) : IRequest<RegistrarUsuariosResponse>;
+
+public class RegistrarUsuariosCommandHandler : IRequestHandler<RegistrarUsuariosCommand, RegistrarUsuariosResponse>
+{
+    private readonly AppDbContext _context;
+
+    public RegistrarUsuariosCommandHandler(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<RegistrarUsuariosResponse> Handle(RegistrarUsuariosCommand request, CancellationToken cancellationToken)
     {
         var email = Email.From(request.Email);
         var usuario = new Usuario(request.Nombre, request.Apellido, email);
 
-        await _userRepository.AddAsync(usuario, cancellationToken);
+        await _context.Usuarios.AddAsync(usuario, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
 
-        return new CreateUserResponse(usuario.Id, usuario.Nombre, usuario.Apellido, usuario.Email.Value);
+        return new RegistrarUsuariosResponse(usuario.Id, usuario.Nombre, usuario.Apellido, usuario.Email.Value);
     }
 }
-```
 
-#### 2. Validador (`CreateUserValidator.cs`)
-```csharp
-using FluentValidation;
+public record RegistrarUsuariosResponse(Guid Id, string Nombre, string Apellido, string Email);
 
-namespace Api.Features.Users.CreateUser;
-
-public class CreateUserValidator : AbstractValidator<CreateUserCommand>
+public class RegistrarUsuariosValidator : AbstractValidator<RegistrarUsuariosCommand>
 {
-    public CreateUserValidator()
+    public RegistrarUsuariosValidator()
     {
         RuleFor(x => x.Nombre)
             .NotEmpty().WithMessage("El nombre es requerido.")
@@ -245,68 +273,93 @@ public class CreateUserValidator : AbstractValidator<CreateUserCommand>
 }
 ```
 
-#### 3. Endpoint de Minimal API (`CreateUserEndpoint.cs`)
+*Ejemplo 2:* `Application/Usuarios/ObtenerUsuarios` (Listar Usuarios y ver Seeds con Paginación y Validación)
+
+#### 2. El Slice Consolidado (`ObtenerUsuariosQuery.cs`)
 ```csharp
+using Api.Infrastructure.Data;
 using FluentValidation;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
-namespace Api.Features.Users.CreateUser;
+namespace Api.Application.Usuarios.ObtenerUsuarios;
 
-public static class CreateUserEndpoint
+[ApiController]
+[Route("api/usuarios")]
+public class ObtenerUsuariosController : ControllerBase
 {
-    public static void MapCreateUserEndpoint(this IEndpointRouteBuilder app)
-    {
-        app.MapPost("/api/users", async (
-            CreateUserCommand command,
-            IMediator mediator,
-            IValidator<CreateUserCommand> validator,
-            CancellationToken cancellationToken) =>
-        {
-            var validationResult = await validator.ValidateAsync(command, cancellationToken);
-            if (!validationResult.IsValid)
-            {
-                return Results.ValidationProblem(validationResult.ToDictionary());
-            }
+    private readonly IMediator _mediator;
+    private readonly IValidator<ObtenerUsuariosQuery> _validator;
 
-            var response = await mediator.Send(command, cancellationToken);
-            return Results.Created($"/api/users/{response.Id}", response);
-        })
-        .WithName("CreateUser");
+    public ObtenerUsuariosController(IMediator mediator, IValidator<ObtenerUsuariosQuery> _validator)
+    {
+        _mediator = mediator;
+        this._validator = _validator;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<ObtenerUsuariosResponse>> ObtenerUsuarios([FromQuery] ObtenerUsuariosQuery query, CancellationToken cancellationToken)
+    {
+        var queryToValidate = query ?? new ObtenerUsuariosQuery();
+        
+        var validationResult = await _validator.ValidateAsync(queryToValidate, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return BadRequest(validationResult.ToDictionary());
+        }
+
+        var result = await _mediator.Send(queryToValidate, cancellationToken);
+        return Ok(result);
     }
 }
-```
 
-*Ejemplo 2:* `Features/Users/GetUsers` (Listar Usuarios y ver Seeds)
+public record ObtenerUsuariosQuery(int PageNumber = 1, int PageSize = 10) : IRequest<ObtenerUsuariosResponse>;
 
-#### 4. Query y Handler (`GetUsersQuery.cs`)
-```csharp
-using Api.Domain.Repositories;
-using MediatR;
-
-namespace Api.Features.Users.GetUsers;
-
-public record GetUsersQuery : IRequest<List<UserResponse>>;
-
-public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, List<UserResponse>>
+public class ObtenerUsuariosQueryHandler : IRequestHandler<ObtenerUsuariosQuery, ObtenerUsuariosResponse>
 {
-    private readonly IUserRepository _userRepository;
+    private readonly AppDbContext _context;
 
-    public GetUsersQueryHandler(IUserRepository userRepository)
+    public ObtenerUsuariosQueryHandler(AppDbContext context)
     {
-        _userRepository = userRepository;
+        _context = context;
     }
 
-    public async Task<List<UserResponse>> Handle(GetUsersQuery request, CancellationToken cancellationToken)
+    public async Task<ObtenerUsuariosResponse> Handle(ObtenerUsuariosQuery request, CancellationToken cancellationToken)
     {
-        var users = await _userRepository.GetAllAsync(cancellationToken);
-        
-        return users.Select(u => new UserResponse(
-            u.Id,
-            u.Nombre,
-            u.Apellido,
-            u.Email.Value,
-            u.CreatedAt
-        )).ToList();
+        var totalCount = await _context.Usuarios.CountAsync(cancellationToken);
+
+        var items = await _context.Usuarios
+            .OrderByDescending(u => u.CreatedAt)
+            .Skip((request.PageNumber - 1) * request.PageSize)
+            .Take(request.PageSize)
+            .Select(u => new UsuarioDto(
+                u.Id,
+                u.Nombre,
+                u.Apellido,
+                u.Email.Value,
+                u.CreatedAt
+            ))
+            .ToListAsync(cancellationToken);
+
+        return new ObtenerUsuariosResponse(items, request.PageNumber, request.PageSize, totalCount);
+    }
+}
+
+public record ObtenerUsuariosResponse(List<UsuarioDto> Items, int PageNumber, int PageSize, int TotalCount);
+
+public record UsuarioDto(Guid Id, string Nombre, string Apellido, string Email, DateTime CreatedAt);
+
+public class ObtenerUsuariosValidator : AbstractValidator<ObtenerUsuariosQuery>
+{
+    public ObtenerUsuariosValidator()
+    {
+        RuleFor(x => x.PageNumber)
+            .GreaterThanOrEqualTo(1).WithMessage("El número de página debe ser mayor o igual a 1.");
+
+        RuleFor(x => x.PageSize)
+            .GreaterThanOrEqualTo(1).WithMessage("El tamaño de página debe ser mayor o igual a 1.")
+            .LessThanOrEqualTo(100).WithMessage("El tamaño de página no puede exceder 100 registros.");
     }
 }
 ```
@@ -478,7 +531,7 @@ app.Run();
 Cuando necesites agregar una nueva funcionalidad al sistema (ej. "Obtener Usuario por Id"), sigue estos pasos:
 
 1. **Definir Dominio (Si aplica):** Agrega nuevas entidades, propiedades o reglas en `Domain/Entities/` o `Domain/ValueObjects/`.
-2. **Crear carpeta del Feature:** Crea la subcarpeta en `Features/Users/GetUserById/`.
+2. **Crear carpeta del Feature:** Crea la subcarpeta en `Application/Usuarios/GetUserById/`.
 3. **Escribir todo el Vertical Slice en un único archivo:**
    - Crea un archivo con el nombre de la acción, por ejemplo: `GetUserByIdQuery.cs`.
    - Implementa dentro de este archivo:

@@ -1,36 +1,23 @@
-using Api.Application;
 using Api.Domain.Repositories;
 using Api.Infrastructure.Data;
 using Api.Infrastructure.Data.Repositories;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
-
-// ========================================================
-// 1. REGISTRO DE SERVICIOS
-// ========================================================
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// Registrar DbContext mediante Integración de .NET Aspire
-builder.AddSqlServerDbContext<AppDbContext>("bd");
-builder.Services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<AppDbContext>());
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("bd"))
+);
 
-// Registrar Repositorios e Infraestructura
 builder.Services.AddScoped<IUserRepository, UserRepository>();
-
-// Registrar MediatR (cqrs handlers y behaviours)
 builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
-
-// Registrar FluentValidation (validadores del ensamblado)
 builder.Services.AddValidatorsFromAssembly(typeof(Program).Assembly);
 
 var app = builder.Build();
-
-// ========================================================
-// 2. CONFIGURACIÓN DEL PIPELINE HTTP Y SEEDS DE BASE DE DATOS
-// ========================================================
 
 if (app.Environment.IsDevelopment())
 {
@@ -41,7 +28,6 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 app.MapControllers();
 
-// Inicialización de Base de Datos y Semillas con Bogus
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;

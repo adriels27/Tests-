@@ -1,3 +1,5 @@
+using Api.Infrastructure.Data;
+using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -9,43 +11,88 @@ namespace Api.Application.Usuarios.ObtenerUsuarios;
 public class ObtenerUsuariosController : ControllerBase
 {
     private readonly IMediator _mediator;
+    private readonly IValidator<ObtenerUsuariosQuery> _validator;
 
-    public ObtenerUsuariosController(IMediator mediator)
+    public ObtenerUsuariosController(
+        IMediator mediator,
+        IValidator<ObtenerUsuariosQuery> _validator
+    )
     {
         _mediator = mediator;
+        this._validator = _validator;
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<ObtenerUsuariosResponse>>> ObtenerUsuarios(CancellationToken cancellationToken)
+    public async Task<ActionResult<ObtenerUsuariosResponse>> ObtenerUsuarios(
+        [FromQuery] ObtenerUsuariosQuery query,
+        CancellationToken cancellationToken
+    )
     {
-        var result = await _mediator.Send(new ObtenerUsuariosQuery(), cancellationToken);
+        var queryToValidate = query ?? new ObtenerUsuariosQuery();
+
+        var validationResult = await _validator.ValidateAsync(queryToValidate, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return BadRequest(validationResult.ToDictionary());
+        }
+
+        var result = await _mediator.Send(queryToValidate, cancellationToken);
         return Ok(result);
     }
 }
 
-public record ObtenerUsuariosQuery : IRequest<List<ObtenerUsuariosResponse>>;
+public record ObtenerUsuariosQuery(int PageNumber = 1, int PageSize = 10)
+    : IRequest<ObtenerUsuariosResponse>;
 
-public class ObtenerUsuariosQueryHandler : IRequestHandler<ObtenerUsuariosQuery, List<ObtenerUsuariosResponse>>
+public class ObtenerUsuariosQueryHandler
+    : IRequestHandler<ObtenerUsuariosQuery, ObtenerUsuariosResponse>
 {
-    private readonly IApplicationDbContext _context;
+    private readonly AppDbContext _context;
 
-    public ObtenerUsuariosQueryHandler(IApplicationDbContext context)
+    public ObtenerUsuariosQueryHandler(AppDbContext context)
     {
         _context = context;
     }
 
-    public async Task<List<ObtenerUsuariosResponse>> Handle(ObtenerUsuariosQuery request, CancellationToken cancellationToken)
+    public async Task<ObtenerUsuariosResponse> Handle(
+        ObtenerUsuariosQuery request,
+        CancellationToken cancellationToken
+    )
     {
-        var users = await _context.Usuarios.ToListAsync(cancellationToken);
-        
-        return users.Select(u => new ObtenerUsuariosResponse(
-            u.Id,
-            u.Nombre,
-            u.Apellido,
-            u.Email.Value,
-            u.CreatedAt
-        )).ToList();
+        var totalCount = await _context.Usuarios.CountAsync(cancellationToken);
+
+        var items = await _context
+            .Usuarios.OrderByDescending(u => u.CreatedAt)
+            .Skip((request.PageNumber - 1) * request.PageSize)
+            .Take(request.PageSize)
+            .Select(u => new UsuarioDto(u.Id, u.Nombre, u.Apellido, u.Email.Value, u.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return new ObtenerUsuariosResponse(items, request.PageNumber, request.PageSize, totalCount);
     }
 }
 
-public record ObtenerUsuariosResponse(Guid Id, string Nombre, string Apellido, string Email, DateTime CreatedAt);
+public record ObtenerUsuariosResponse(
+    List<UsuarioDto> Items,
+    int PageNumber,
+    int PageSize,
+    int TotalCount
+);
+
+public record UsuarioDto(Guid Id, string Nombre, string Apellido, string Email, DateTime CreatedAt);
+
+public class ObtenerUsuariosValidator : AbstractValidator<ObtenerUsuariosQuery>
+{
+    public ObtenerUsuariosValidator()
+    {
+        RuleFor(x => x.PageNumber)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage("El número de página debe ser mayor o igual a 1.");
+
+        RuleFor(x => x.PageSize)
+            .GreaterThanOrEqualTo(1)
+            .WithMessage("El tamaño de página debe ser mayor o igual a 1.")
+            .LessThanOrEqualTo(100)
+            .WithMessage("El tamaño de página no puede exceder 100 registros.");
+    }
+}
