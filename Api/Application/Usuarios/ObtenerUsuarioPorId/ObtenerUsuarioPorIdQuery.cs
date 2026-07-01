@@ -13,14 +13,20 @@ public class ObtenerUsuarioPorIdController : ControllerBase
     private readonly IMediator _mediator;
     private readonly IValidator<ObtenerUsuarioPorIdQuery> _validator;
 
-    public ObtenerUsuarioPorIdController(IMediator mediator, IValidator<ObtenerUsuarioPorIdQuery> validator)
+    public ObtenerUsuarioPorIdController(
+        IMediator mediator,
+        IValidator<ObtenerUsuarioPorIdQuery> validator
+    )
     {
         _mediator = mediator;
         _validator = validator;
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<ObtenerUsuarioPorIdResponse>> ObtenerUsuarioPorId([FromRoute] Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<ObtenerUsuarioPorIdResponse>> ObtenerUsuarioPorId(
+        [FromRoute] Guid id,
+        CancellationToken cancellationToken
+    )
     {
         var query = new ObtenerUsuarioPorIdQuery(id);
         var validationResult = await _validator.ValidateAsync(query, cancellationToken);
@@ -41,7 +47,8 @@ public class ObtenerUsuarioPorIdController : ControllerBase
 
 public record ObtenerUsuarioPorIdQuery(Guid Id) : IRequest<ObtenerUsuarioPorIdResponse?>;
 
-public class ObtenerUsuarioPorIdQueryHandler : IRequestHandler<ObtenerUsuarioPorIdQuery, ObtenerUsuarioPorIdResponse?>
+public class ObtenerUsuarioPorIdQueryHandler
+    : IRequestHandler<ObtenerUsuarioPorIdQuery, ObtenerUsuarioPorIdResponse?>
 {
     private readonly AppDbContext _context;
 
@@ -50,10 +57,15 @@ public class ObtenerUsuarioPorIdQueryHandler : IRequestHandler<ObtenerUsuarioPor
         _context = context;
     }
 
-    public async Task<ObtenerUsuarioPorIdResponse?> Handle(ObtenerUsuarioPorIdQuery request, CancellationToken cancellationToken)
+    public async Task<ObtenerUsuarioPorIdResponse?> Handle(
+        ObtenerUsuarioPorIdQuery request,
+        CancellationToken cancellationToken
+    )
     {
-        var usuario = await _context.Usuarios
-            .FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken);
+        var usuario = await _context.Usuarios.FirstOrDefaultAsync(
+            u => u.Id == request.Id,
+            cancellationToken
+        );
 
         if (usuario == null)
         {
@@ -70,13 +82,18 @@ public class ObtenerUsuarioPorIdQueryHandler : IRequestHandler<ObtenerUsuarioPor
     }
 }
 
-public record ObtenerUsuarioPorIdResponse(Guid Id, string Nombre, string Apellido, string Email, DateTime CreatedAt);
+public record ObtenerUsuarioPorIdResponse(
+    Guid Id,
+    string Nombre,
+    string Apellido,
+    string Email,
+    DateTime CreatedAt
+);
 
 public class ObtenerUsuarioPorIdValidator : AbstractValidator<ObtenerUsuarioPorIdQuery>
 {
     public ObtenerUsuarioPorIdValidator()
     {
-        RuleFor(x => x.Id)
-            .NotEmpty().WithMessage("El identificador de usuario es requerido.");
+        RuleFor(x => x.Id).NotEmpty().WithMessage("El identificador de usuario es requerido.");
     }
 }

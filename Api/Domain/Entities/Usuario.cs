@@ -8,6 +8,8 @@ public class Usuario : Entity
     public string Nombre { get; private set; }
     public string Apellido { get; private set; }
     public Email Email { get; private set; }
+    public bool IsDeleted { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
 
 #pragma warning disable CS8618
     private Usuario() { }
@@ -24,6 +26,8 @@ public class Usuario : Entity
         Nombre = nombre;
         Apellido = apellido;
         Email = email;
+        IsDeleted = false;
+        DeletedAt = null;
     }
 
     public void UpdateProfile(string nombre, string apellido, Email email)
@@ -37,5 +41,11 @@ public class Usuario : Entity
         Nombre = nombre;
         Apellido = apellido;
         Email = email;
+    }
+
+    public void Delete()
+    {
+        IsDeleted = true;
+        DeletedAt = DateTime.UtcNow;
     }
 }

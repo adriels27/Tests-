@@ -51,8 +51,12 @@ Api/
 │       │   └── RegistrarUsuariosCommand.cs # TODO EN UNO (Controller, Command, Handler, DTO, Validador)
 │       ├── ObtenerUsuarios/
 │       │   └── ObtenerUsuariosQuery.cs     # TODO EN UNO (Controller, Query, Handler, DTO, Validador)
-│       └── ObtenerUsuarioPorId/
-│           └── ObtenerUsuarioPorIdQuery.cs # TODO EN UNO (Controller, Query, Handler, DTO, Validador)
+│       ├── ObtenerUsuarioPorId/
+│       │   └── ObtenerUsuarioPorIdQuery.cs # TODO EN UNO (Controller, Query, Handler, DTO, Validador)
+│       ├── ActualizarUsuario/
+│       │   └── ActualizarUsuarioCommand.cs # TODO EN UNO (Controller, Command, Handler, Validador)
+│       └── EliminarUsuario/
+│           └── EliminarUsuarioCommand.cs   # TODO EN UNO (Controller, Command, Handler, Validador)
 │
 ├── Infrastructure/               # Implementación técnica y de datos
 │   ├── Data/                     # Acceso a base de datos (EF Core)
@@ -447,6 +451,194 @@ public record ObtenerUsuarioPorIdResponse(Guid Id, string Nombre, string Apellid
 public class ObtenerUsuarioPorIdValidator : AbstractValidator<ObtenerUsuarioPorIdQuery>
 {
     public ObtenerUsuarioPorIdValidator()
+    {
+        RuleFor(x => x.Id)
+            .NotEmpty().WithMessage("El identificador de usuario es requerido.");
+    }
+}
+```
+
+*Ejemplo 4:* `Application/Usuarios/ActualizarUsuario` (Actualizar datos de Usuario con Validación)
+
+#### 4. El Slice Consolidado (`ActualizarUsuarioCommand.cs`)
+```csharp
+using Api.Domain.ValueObjects;
+using Api.Infrastructure.Data;
+using FluentValidation;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Api.Application.Usuarios.ActualizarUsuario;
+
+[ApiController]
+[Route("api/usuarios")]
+public class ActualizarUsuarioController : ControllerBase
+{
+    private readonly IMediator _mediator;
+    private readonly IValidator<ActualizarUsuarioCommand> _validator;
+
+    public ActualizarUsuarioController(IMediator mediator, IValidator<ActualizarUsuarioCommand> validator)
+    {
+        _mediator = mediator;
+        _validator = validator;
+    }
+
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult> ActualizarUsuario([FromRoute] Guid id, [FromBody] ActualizarUsuarioCommand command, CancellationToken cancellationToken)
+    {
+        if (id != command.Id)
+        {
+            return BadRequest(new { Error = "El identificador del cuerpo no coincide con el de la ruta." });
+        }
+
+        var validationResult = await _validator.ValidateAsync(command, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return BadRequest(validationResult.ToDictionary());
+        }
+
+        var result = await _mediator.Send(command, cancellationToken);
+        if (!result)
+        {
+            return NotFound();
+        }
+
+        return NoContent();
+    }
+}
+
+public record ActualizarUsuarioCommand(Guid Id, string Nombre, string Apellido, string Email) : IRequest<bool>;
+
+public class ActualizarUsuarioCommandHandler : IRequestHandler<ActualizarUsuarioCommand, bool>
+{
+    private readonly AppDbContext _context;
+
+    public ActualizarUsuarioCommandHandler(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<bool> Handle(ActualizarUsuarioCommand request, CancellationToken cancellationToken)
+    {
+        var usuario = await _context.Usuarios
+            .FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken);
+
+        if (usuario == null)
+        {
+            return false;
+        }
+
+        var email = Email.From(request.Email);
+        usuario.UpdateProfile(request.Nombre, request.Apellido, email);
+
+        _context.Usuarios.Update(usuario);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return true;
+    }
+}
+
+public class ActualizarUsuarioValidator : AbstractValidator<ActualizarUsuarioCommand>
+{
+    public ActualizarUsuarioValidator()
+    {
+        RuleFor(x => x.Id)
+            .NotEmpty().WithMessage("El identificador de usuario es requerido.");
+
+        RuleFor(x => x.Nombre)
+            .NotEmpty().WithMessage("El nombre es requerido.")
+            .MaximumLength(100).WithMessage("El nombre no puede superar los 100 caracteres.");
+
+        RuleFor(x => x.Apellido)
+            .NotEmpty().WithMessage("El apellido es requerido.")
+            .MaximumLength(100).WithMessage("El apellido no puede superar los 100 caracteres.");
+
+        RuleFor(x => x.Email)
+            .NotEmpty().WithMessage("El email es requerido.")
+            .Must(email => email.Contains("@")).WithMessage("El email no tiene un formato válido.");
+    }
+}
+```
+
+*Ejemplo 5:* `Application/Usuarios/EliminarUsuario` (Soft Delete de Usuario con Filtro Global de EF)
+
+#### 5. El Slice Consolidado (`EliminarUsuarioCommand.cs`)
+```csharp
+using Api.Infrastructure.Data;
+using FluentValidation;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Api.Application.Usuarios.EliminarUsuario;
+
+[ApiController]
+[Route("api/usuarios")]
+public class EliminarUsuarioController : ControllerBase
+{
+    private readonly IMediator _mediator;
+    private readonly IValidator<EliminarUsuarioCommand> _validator;
+
+    public EliminarUsuarioController(IMediator mediator, IValidator<EliminarUsuarioCommand> validator)
+    {
+        _mediator = mediator;
+        _validator = validator;
+    }
+
+    [HttpDelete("{id:guid}")]
+    public async Task<ActionResult> EliminarUsuario([FromRoute] Guid id, CancellationToken cancellationToken)
+    {
+        var command = new EliminarUsuarioCommand(id);
+        var validationResult = await _validator.ValidateAsync(command, cancellationToken);
+        if (!validationResult.IsValid)
+        {
+            return BadRequest(validationResult.ToDictionary());
+        }
+
+        var result = await _mediator.Send(command, cancellationToken);
+        if (!result)
+        {
+            return NotFound();
+        }
+
+        return NoContent();
+    }
+}
+
+public record EliminarUsuarioCommand(Guid Id) : IRequest<bool>;
+
+public class EliminarUsuarioCommandHandler : IRequestHandler<EliminarUsuarioCommand, bool>
+{
+    private readonly AppDbContext _context;
+
+    public EliminarUsuarioCommandHandler(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<bool> Handle(EliminarUsuarioCommand request, CancellationToken cancellationToken)
+    {
+        var usuario = await _context.Usuarios
+            .FirstOrDefaultAsync(u => u.Id == request.Id, cancellationToken);
+
+        if (usuario == null)
+        {
+            return false;
+        }
+
+        usuario.Delete();
+
+        _context.Usuarios.Update(usuario);
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return true;
+    }
+}
+
+public class EliminarUsuarioValidator : AbstractValidator<EliminarUsuarioCommand>
+{
+    public EliminarUsuarioValidator()
     {
         RuleFor(x => x.Id)
             .NotEmpty().WithMessage("El identificador de usuario es requerido.");
