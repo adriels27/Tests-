@@ -24,7 +24,7 @@ public class Usuario : Entity
 
         Nombre = nombre;
         Apellido = apellido;
-        Email = email ?? throw new ArgumentNullException(nameof(email));
+        Email = email;
     }
 
     public void UpdateProfile(string nombre, string apellido, Email email)
@@ -37,6 +37,6 @@ public class Usuario : Entity
 
         Nombre = nombre;
         Apellido = apellido;
-        Email = email ?? throw new ArgumentNullException(nameof(email));
+        Email = email;
     }
 }

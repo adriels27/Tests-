@@ -42,17 +42,12 @@ Api/
 │   ├── Exceptions/               # Excepciones de negocio
 │   └── Repositories/             # Interfaces de Repositorios (ej. IUserRepository)
 │
-├── Features/                     # Vertical Slices (Casos de Uso / CQRS / Endpoints)
-│   ├── Products/                 # Módulo/Grupo de características
-│   │   ├── CreateProduct/        # Slice Vertical del caso de uso
-│   │   │   ├── CreateProductCommand.cs    # Comando y Handler (CQRS)
-│   │   │   ├── CreateProductValidator.cs  # Validaciones (FluentValidation)
-│   │   │   ├── CreateProductResponse.cs   # DTO de respuesta
-│   │   │   └── CreateProductEndpoint.cs   # Endpoint de Minimal API (Presentación)
-│   │   └── GetProductById/
-│   │       ├── GetProductByIdQuery.cs
-│   │       ├── GetProductByIdHandler.cs
-│   │       └── GetProductByIdEndpoint.cs
+├── Features/                     # Vertical Slices (Casos de Uso / CQRS / Controladores)
+│   ├── Users/                    # Módulo/Grupo de características
+│   │   ├── CreateUser/           # Slice Vertical para crear usuario
+│   │   │   └── CreateUserCommand.cs # TODO EN UNO (Controller, Command, Handler, DTO, Validador)
+│   │   └── GetUsers/
+│   │       └── GetUsersQuery.cs     # TODO EN UNO (Controller, Query, Handler, DTO)
 │
 ├── Infrastructure/               # Implementación técnica y de datos
 │   ├── Data/                     # Acceso a base de datos (EF Core)
@@ -94,84 +89,38 @@ dotnet add package Scalar.AspNetCore
 ### A. Capa de Dominio (Domain)
 El Dominio no debe tener referencias a bases de datos ni frameworks externos (excepto abstracciones de lenguaje).
 
-#### 1. Objeto de Valor (Value Object)
-Un objeto de valor es inmutable y se define por sus propiedades, no por una identidad.
-*Archivo sugerido:* `Domain/Common/ValueObject.cs`
-
-```csharp
-namespace Api.Domain.Common;
-
-public abstract class ValueObject
-{
-    protected abstract IEnumerable<object> GetEqualityComponents();
-
-    public override bool Equals(object? obj)
-    {
-        if (obj == null || obj.GetType() != GetType()) return false;
-        var other = (ValueObject)obj;
-        return GetEqualityComponents().SequenceEqual(other.GetEqualityComponents());
-    }
-
-    public override int GetHashCode()
-    {
-        return GetEqualityComponents()
-            .Select(x => x != null ? x.GetHashCode() : 0)
-            .Aggregate((x, y) => x ^ y);
-    }
-
-    public static bool operator ==(ValueObject? left, ValueObject? right)
-    {
-        if (ReferenceEquals(left, null) ^ ReferenceEquals(right, null)) return false;
-        return ReferenceEquals(left, null) || left.Equals(right);
-    }
-
-    public static bool operator !=(ValueObject? left, ValueObject? right)
-    {
-        return !(left == right);
-    }
-}
-```
+#### 1. Objeto de Valor (Value Object) con Vogen
+Para evitar escribir código repetitivo (boiler-plate) de igualdad estructural y constructores privados, utilizamos la librería de generación de código **Vogen**. Los objetos de valor se declaran como estructuras parciales (`partial struct`) con el atributo `[ValueObject]`.
 
 *Ejemplo concreto:* `Domain/ValueObjects/Email.cs`
 
 ```csharp
-using Api.Domain.Common;
+using Vogen;
 
 namespace Api.Domain.ValueObjects;
 
-public class Email : ValueObject
+[ValueObject(typeof(string))]
+public partial struct Email
 {
-    public string Value { get; }
-
-    private Email(string value)
+    private static Validation Validate(string value)
     {
-        Value = value;
-    }
-
-    public static Email Create(string email)
-    {
-        if (string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(value))
         {
-            throw new ArgumentException("El email no puede estar vacío.");
+            return Validation.Invalid("El email no puede estar vacío.");
         }
-        
-        var trimmed = email.Trim().ToLower();
+
+        var trimmed = value.Trim();
         if (!trimmed.Contains("@"))
         {
-            throw new ArgumentException("El email no tiene un formato válido.");
+            return Validation.Invalid("El email no tiene un formato válido.");
         }
 
-        return new Email(trimmed);
+        return Validation.Ok;
     }
-
-    protected override IEnumerable<object> GetEqualityComponents()
-    {
-        yield return Value;
-    }
-
-    public override string ToString() => Value;
 }
 ```
+
+*Nota de uso:* Vogen genera automáticamente el método estático de fábrica `Email.From(string)` que valida el valor e inicializa la estructura de forma segura, arrojando una excepción de validación si el formato no es válido.
 
 #### 2. Entidad Base (Entity)
 *Archivo sugerido:* `Domain/Common/Entity.cs`
@@ -237,103 +186,127 @@ public class Usuario : Entity
 ### B. Capa de Aplicación y Presentación (Features - CQRS / Vertical Slice)
 Cada caso de uso es independiente. Agrupamos el endpoint, comando/query, validador y handler dentro de la misma carpeta del Feature.
 
-*Ejemplo:* `Features/Products/CreateProduct`
+*Ejemplo 1:* `Features/Users/CreateUser` (Registrar un Usuario)
 
-#### 1. El Comando y Handler (`CreateProductCommand.cs`)
-Combinar el comando y el manejador en el mismo archivo físico ayuda a reducir la navegación entre archivos innecesarios.
-
+#### 1. El Comando y Handler (`CreateUserCommand.cs`)
 ```csharp
 using Api.Domain.Entities;
 using Api.Domain.Repositories;
+using Api.Domain.ValueObjects;
 using MediatR;
 
-namespace Api.Features.Products.CreateProduct;
+namespace Api.Features.Users.CreateUser;
 
-// Comando (Request de CQRS)
-public record CreateProductCommand(string Name, decimal Price, string Description) : IRequest<CreateProductResponse>;
+public record CreateUserCommand(string Nombre, string Apellido, string Email) : IRequest<CreateUserResponse>;
 
-// Manejador (Handler)
-public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand, CreateProductResponse>
+public class CreateUserCommandHandler : IRequestHandler<CreateUserCommand, CreateUserResponse>
 {
-    private readonly IProductRepository _productRepository;
+    private readonly IUserRepository _userRepository;
 
-    public CreateProductCommandHandler(IProductRepository productRepository)
+    public CreateUserCommandHandler(IUserRepository userRepository)
     {
-        _productRepository = productRepository;
+        _userRepository = userRepository;
     }
 
-    public async Task<CreateProductResponse> Handle(CreateProductCommand request, CancellationToken cancellationToken)
+    public async Task<CreateUserResponse> Handle(CreateUserCommand request, CancellationToken cancellationToken)
     {
-        // 1. Crear la entidad de dominio
-        var product = new Product(request.Name, request.Price, request.Description);
+        var email = Email.From(request.Email);
+        var usuario = new Usuario(request.Nombre, request.Apellido, email);
 
-        // 2. Persistir en repositorio
-        await _productRepository.AddAsync(product, cancellationToken);
+        await _userRepository.AddAsync(usuario, cancellationToken);
 
-        // 3. Retornar DTO de respuesta
-        return new CreateProductResponse(product.Id, product.Name, product.Price);
+        return new CreateUserResponse(usuario.Id, usuario.Nombre, usuario.Apellido, usuario.Email.Value);
     }
 }
 ```
 
-#### 2. DTO de Respuesta (`CreateProductResponse.cs`)
-```csharp
-namespace Api.Features.Products.CreateProduct;
-
-public record CreateProductResponse(Guid Id, string Name, decimal Price);
-```
-
-#### 3. Validador (`CreateProductValidator.cs`)
+#### 2. Validador (`CreateUserValidator.cs`)
 ```csharp
 using FluentValidation;
 
-namespace Api.Features.Products.CreateProduct;
+namespace Api.Features.Users.CreateUser;
 
-public class CreateProductValidator : AbstractValidator<CreateProductCommand>
+public class CreateUserValidator : AbstractValidator<CreateUserCommand>
 {
-    public CreateProductValidator()
+    public CreateUserValidator()
     {
-        RuleFor(x => x.Name)
+        RuleFor(x => x.Nombre)
             .NotEmpty().WithMessage("El nombre es requerido.")
             .MaximumLength(100).WithMessage("El nombre no puede superar los 100 caracteres.");
 
-        RuleFor(x => x.Price)
-            .GreaterThan(0).WithMessage("El precio debe ser mayor que cero.");
+        RuleFor(x => x.Apellido)
+            .NotEmpty().WithMessage("El apellido es requerido.")
+            .MaximumLength(100).WithMessage("El apellido no puede superar los 100 caracteres.");
+
+        RuleFor(x => x.Email)
+            .NotEmpty().WithMessage("El email es requerido.")
+            .Must(email => email.Contains("@")).WithMessage("El email no tiene un formato válido.");
     }
 }
 ```
 
-#### 4. Endpoint de Minimal API (`CreateProductEndpoint.cs`)
-Esta clase mapea la ruta HTTP directamente al mediador de CQRS.
-
+#### 3. Endpoint de Minimal API (`CreateUserEndpoint.cs`)
 ```csharp
 using FluentValidation;
 using MediatR;
 
-namespace Api.Features.Products.CreateProduct;
+namespace Api.Features.Users.CreateUser;
 
-public static class CreateProductEndpoint
+public static class CreateUserEndpoint
 {
-    public static void MapCreateProductEndpoint(this IEndpointRouteBuilder app)
+    public static void MapCreateUserEndpoint(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/products", async (
-            CreateProductCommand command, 
-            IMediator mediator, 
-            IValidator<CreateProductCommand> validator) =>
+        app.MapPost("/api/users", async (
+            CreateUserCommand command,
+            IMediator mediator,
+            IValidator<CreateUserCommand> validator,
+            CancellationToken cancellationToken) =>
         {
-            // Validar
-            var validationResult = await validator.ValidateAsync(command);
+            var validationResult = await validator.ValidateAsync(command, cancellationToken);
             if (!validationResult.IsValid)
             {
                 return Results.ValidationProblem(validationResult.ToDictionary());
             }
 
-            // Ejecutar caso de uso mediante CQRS
-            var response = await mediator.Send(command);
-            return Results.Created($"/api/products/{response.Id}", response);
+            var response = await mediator.Send(command, cancellationToken);
+            return Results.Created($"/api/users/{response.Id}", response);
         })
-        .WithName("CreateProduct")
-        .WithOpenApi();
+        .WithName("CreateUser");
+    }
+}
+```
+
+*Ejemplo 2:* `Features/Users/GetUsers` (Listar Usuarios y ver Seeds)
+
+#### 4. Query y Handler (`GetUsersQuery.cs`)
+```csharp
+using Api.Domain.Repositories;
+using MediatR;
+
+namespace Api.Features.Users.GetUsers;
+
+public record GetUsersQuery : IRequest<List<UserResponse>>;
+
+public class GetUsersQueryHandler : IRequestHandler<GetUsersQuery, List<UserResponse>>
+{
+    private readonly IUserRepository _userRepository;
+
+    public GetUsersQueryHandler(IUserRepository userRepository)
+    {
+        _userRepository = userRepository;
+    }
+
+    public async Task<List<UserResponse>> Handle(GetUsersQuery request, CancellationToken cancellationToken)
+    {
+        var users = await _userRepository.GetAllAsync(cancellationToken);
+        
+        return users.Select(u => new UserResponse(
+            u.Id,
+            u.Nombre,
+            u.Apellido,
+            u.Email.Value,
+            u.CreatedAt
+        )).ToList();
     }
 }
 ```
@@ -341,7 +314,7 @@ public static class CreateProductEndpoint
 ---
 
 ### C. Capa de Infraestructura (Infrastructure)
-Contiene la base de datos (EF Core) y los adaptadores concretos.
+Contiene la base de datos (EF Core), los adaptadores y los mecanismos de persistencia.
 
 #### 1. DbContext (`Infrastructure/Data/AppDbContext.cs`)
 ```csharp
@@ -356,56 +329,97 @@ public class AppDbContext : DbContext
     {
     }
 
-    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Usuario> Usuarios => Set<Usuario>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        
-        // Carga todas las configuraciones Fluent desde el ensamblado de Infraestructura
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
 }
 ```
 
-#### 2. Configuración de Entidades (`Infrastructure/Configuration/ProductConfiguration.cs`)
+#### 2. Mapeo de Objeto de Valor (`Infrastructure/Configuration/UsuarioConfiguration.cs`)
 ```csharp
 using Api.Domain.Entities;
+using Api.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Api.Infrastructure.Configuration;
 
-public class ProductConfiguration : IEntityTypeConfiguration<Product>
+public class UsuarioConfiguration : IEntityTypeConfiguration<Usuario>
 {
-    public void Configure(EntityTypeBuilder<Product> builder)
+    public void Configure(EntityTypeBuilder<Usuario> builder)
     {
-        builder.HasKey(p => p.Id);
-        
-        builder.Property(p => p.Name)
-            .IsRequired()
-            .HasMaxLength(150);
+        builder.HasKey(u => u.Id);
 
-        builder.Property(p => p.Price)
-            .HasColumnType("decimal(18,2)");
+        builder.Property(u => u.Nombre).IsRequired().HasMaxLength(100);
+        builder.Property(u => u.Apellido).IsRequired().HasMaxLength(100);
+
+        // Convertidor para mapear el Value Object Email de Vogen
+        builder.Property(u => u.Email)
+            .HasConversion(
+                email => email.Value,
+                value => Email.From(value)
+            )
+            .IsRequired()
+            .HasMaxLength(255);
+
+        builder.HasIndex(u => u.Email).IsUnique();
+    }
+}
+```
+
+#### 3. Generación de Seeds con Bogus (`Infrastructure/Data/DbInitializer.cs`)
+```csharp
+using Api.Domain.Entities;
+using Api.Domain.ValueObjects;
+using Bogus;
+using Microsoft.EntityFrameworkCore;
+
+namespace Api.Infrastructure.Data;
+
+public static class DbInitializer
+{
+    public static async Task InitializeAsync(AppDbContext context)
+    {
+        await context.Database.MigrateAsync();
+
+        if (await context.Usuarios.AnyAsync()) return;
+
+        var userFaker = new Faker<Usuario>("es")
+            .CustomInstantiator(f =>
+            {
+                var nombre = f.Name.FirstName();
+                var apellido = f.Name.LastName();
+                var emailVal = f.Internet.Email(nombre, apellido);
+                
+                Email email;
+                try { email = Email.From(emailVal); }
+                catch { email = Email.From($"{nombre.ToLower()}.{apellido.ToLower()}@example.com"); }
+
+                return new Usuario(nombre, apellido, email);
+            });
+
+        var seededUsers = userFaker.Generate(15);
+        await context.Usuarios.AddRangeAsync(seededUsers);
+        await context.SaveChangesAsync();
     }
 }
 ```
 
 ---
 
-## 5. Cableado Final (`Program.cs`)
+## 5. Cableado Final e Integración con .NET Aspire (`Program.cs`)
 
-En un solo proyecto de API, todo se registra e inicializa en `Program.cs`. 
+La conexión a la base de datos se orquesta con **.NET Aspire 13+**. El host distribuye el contenedor SQL Server `"bd"` y en la API registramos el DbContext apuntando al mismo identificador. Los controladores se descubren automáticamente gracias a `builder.Services.AddControllers()`.
 
 ```csharp
-using Api.Features.Products.CreateProduct;
+using Api.Domain.Repositories;
 using Api.Infrastructure.Data;
 using Api.Infrastructure.Data.Repositories;
-using Api.Domain.Repositories;
 using FluentValidation;
-using Microsoft.EntityFrameworkCore;
-using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -416,39 +430,43 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// Base de Datos (EF Core)
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+// Integración nativa de EF Core con el Host de .NET Aspire
+builder.AddSqlServerDbContext<AppDbContext>("bd");
 
-// Repositorios e Infraestructura
-builder.Services.AddScoped<IProductRepository, ProductRepository>();
-
-// MediatR (Registra Handlers y Behaviours automáticamente en el ensamblado actual)
+builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
-
-// FluentValidation (Registra todos los validadores automáticamente)
 builder.Services.AddValidatorsFromAssembly(typeof(Program).Assembly);
 
 var app = builder.Build();
 
 // ==========================================
-// 2. CONFIGURACIÓN DEL PIPELINE HTTP
+// 2. CONFIGURACIÓN DEL PIPELINE Y SEMILLAS
 // ==========================================
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    
-    // Configurar Scalar para documentación interactiva (Ruta: /scalar/v1)
-    app.MapScalarApiReference();
 }
 
 app.UseHttpsRedirection();
 app.UseAuthorization();
-app.MapControllers();
+app.MapControllers(); // Habilita el ruteo hacia los Controladores dentro de cada feature
 
-// Mapear los Endpoints de los Vertical Slices
-app.MapCreateProductEndpoint(); // Mapea el Endpoint del Feature CreateProduct
+// Migración y ejecución de Bogus Seeding en el arranque
+using (var scope = app.Services.CreateScope())
+{
+    var services = scope.ServiceProvider;
+    try
+    {
+        var context = services.GetRequiredService<AppDbContext>();
+        await DbInitializer.InitializeAsync(context);
+    }
+    catch (Exception ex)
+    {
+        var logger = services.GetRequiredService<ILogger<Program>>();
+        logger.LogError(ex, "Error al migrar y sembrar la base de datos.");
+    }
+}
 
 app.Run();
 ```
@@ -457,15 +475,16 @@ app.Run();
 
 ## 6. Proceso para Crear un Nuevo Caso de Uso (Feature)
 
-Cuando un desarrollador necesite agregar una nueva funcionalidad al sistema (ej. "Listar productos"), debe seguir estos pasos en orden:
+Cuando necesites agregar una nueva funcionalidad al sistema (ej. "Obtener Usuario por Id"), sigue estos pasos:
 
-1. **Definir Dominio (Si aplica):** Si hay nuevas entidades, propiedades o reglas de dominio, agrégalas en `Domain/Entities/` o `Domain/ValueObjects/`.
-2. **Crear carpeta de Feature:** Crea la subcarpeta en `Features/Products/GetProducts/`.
-3. **Escribir Contrato y Lógica:**
-   - Escribe el query o comando (`GetProductsQuery.cs`).
-   - Implementa el manejador (CQRS) en el mismo archivo.
-   - Crea el DTO de respuesta si el modelo de datos de salida difiere del dominio.
-4. **Mapear el Endpoint:**
-   - Escribe la clase `GetProductsEndpoint.cs` con el mapeo del Minimal API.
-   - Registra el endpoint agregando la línea `app.MapGetProductsEndpoint();` en `Program.cs`.
-5. **Validar:** Agrega pruebas y valida el caso de uso localmente.
+1. **Definir Dominio (Si aplica):** Agrega nuevas entidades, propiedades o reglas en `Domain/Entities/` o `Domain/ValueObjects/`.
+2. **Crear carpeta del Feature:** Crea la subcarpeta en `Features/Users/GetUserById/`.
+3. **Escribir todo el Vertical Slice en un único archivo:**
+   - Crea un archivo con el nombre de la acción, por ejemplo: `GetUserByIdQuery.cs`.
+   - Implementa dentro de este archivo:
+     - El **Controlador** (`[ApiController]`) que expone la ruta HTTP.
+     - El **Query o Comando** (`IRequest<T>`).
+     - El **Manejador** (Handler) que procesa la lógica del caso de uso.
+     - Los **DTOs de Entrada/Salida** para las solicitudes y respuestas.
+     - Las **Validaciones** utilizando `FluentValidation`.
+4. **Validar:** Al utilizar `builder.Services.AddControllers()`, `AddMediatR` y `AddValidatorsFromAssembly` escaneando el ensamblado, el caso de uso se detecta automáticamente al iniciar el proyecto. No necesitas hacer cableados manuales en `Program.cs`.

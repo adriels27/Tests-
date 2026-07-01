@@ -1,36 +1,23 @@
-using Api.Domain.Common;
+using Vogen;
 
 namespace Api.Domain.ValueObjects;
 
-public class Email : ValueObject
+[ValueObject(typeof(string))]
+public partial struct Email
 {
-    public string Value { get; }
-
-    private Email(string value)
+    private static Validation Validate(string value)
     {
-        Value = value;
-    }
-
-    public static Email Create(string email)
-    {
-        if (string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(value))
         {
-            throw new ArgumentException("El email no puede estar vacío.");
+            return Validation.Invalid("El email no puede estar vacío.");
         }
-        
-        var trimmed = email.Trim().ToLower();
+
+        var trimmed = value.Trim();
         if (!trimmed.Contains("@"))
         {
-            throw new ArgumentException("El email no tiene un formato válido.");
+            return Validation.Invalid("El email no tiene un formato válido.");
         }
 
-        return new Email(trimmed);
+        return Validation.Ok;
     }
-
-    protected override IEnumerable<object> GetEqualityComponents()
-    {
-        yield return Value;
-    }
-
-    public override string ToString() => Value;
 }
